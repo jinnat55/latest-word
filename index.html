@@ -1,19 +1,54 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Latest Word — what still stands?</title><link rel="stylesheet" href="style.css"></head>
-<body>
-<header><h1>Latest Word</h1><p>Six messages, three changes. What still stands?</p></header>
-<main>
-  <section aria-label="Messages"><h2>The messages</h2><ol id="inbox"></ol>
-    <details><summary>Use your own messages (live mode only)</summary>
-      <p>One message per line, oldest first. Do not paste private information.</p>
-      <textarea id="own" rows="6" maxlength="3000" aria-label="Your messages, one per line"></textarea>
-    </details>
-    <button id="go">Find what still stands</button><p id="mode" class="tag" role="status"></p>
-  </section>
-  <section aria-label="What still stands" aria-live="polite"><h2>What still stands</h2><div id="board"><p>Press the button.</p></div>
-    <button id="ics" hidden>Add to my calendar (.ics)</button><ul id="trace"></ul></section>
-</main>
-<footer>Sample messages are invented. Always check the original message before relying on a date.</footer>
-<script type="module" src="app.mjs"></script>
-</body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Latest Word</title>
+<style>
+:root{--ink:#2b1650}*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif;color:var(--ink);background:linear-gradient(135deg,#ffd166,#ff7b6b 55%,#8a5cf6);min-height:100vh}
+main{max-width:1150px;margin:auto;padding:24px}h1{font-size:44px;margin:0;letter-spacing:-1px}.sub{font-size:19px;margin:0 0 18px;font-weight:600}
+.grid{display:grid;grid-template-columns:1fr 1.2fr;gap:20px}@media(max-width:800px){.grid{grid-template-columns:1fr}}
+.box{background:#fffaf0;border-radius:18px;padding:18px;box-shadow:0 14px 30px #2b165033}
+textarea{width:100%;height:250px;border:2px solid #e8d9ff;border-radius:12px;padding:12px;font:14px/1.6 ui-monospace,monospace;color:var(--ink)}
+button{border:0;border-radius:99px;padding:10px 18px;font-weight:700;cursor:pointer;background:var(--ink);color:#fff;margin:8px 8px 0 0}button.alt{background:#ffe0a3;color:var(--ink)}
+.stack{perspective:800px;margin-bottom:22px}.card{border-radius:16px;padding:16px;background:#0f9d8a;color:#fff;box-shadow:0 8px 0 #0a6e61,0 18px 26px #2b165040;transform:rotateX(5deg);position:relative;animation:in .5s ease both}
+.card.cancel{background:#d6336c;box-shadow:0 8px 0 #97224b,0 18px 26px #2b165040}@keyframes in{from{opacity:0;transform:rotateX(-60deg) translateY(30px)}}
+.card h3{margin:0;text-transform:capitalize;font-size:21px}.now{font-size:28px;font-weight:800;text-transform:capitalize}.old{text-decoration:line-through;opacity:.75}
+.held{background:#ffe0a3;color:var(--ink);border-radius:12px;padding:10px;margin-top:10px;font-size:14px}small{opacity:.9}
+table{width:100%;border-collapse:collapse;font-size:13px}td{border-top:1px solid #eadfcb;padding:6px;vertical-align:top}.tag{font-weight:700;white-space:nowrap}
+</style></head><body><main>
+<h1>Latest Word</h1><p class="sub">The group chat changed it three times. This is what is true now.</p>
+<div class="grid"><section class="box"><b>Paste your class chat</b> <small>(one message per line, <code>Name: message</code>)</small>
+<textarea id="chat" spellcheck="false"></textarea>
+<button id="go">Find the latest word</button><button class="alt" id="demo">Load example</button><button class="alt" id="ics">Add to calendar (.ics)</button>
+<p><small>Names containing Sir, Ma'am, Teacher, Prof, Dr or CR count as official. Everything runs in your browser; nothing is uploaded.</small></p></section>
+<section><div id="out"></div><div class="box"><b>How each message was read</b><table id="log"></table></div></section></div>
+<p><small>Reader (a small Naive Bayes model plus safety rules) &rarr; Extractor &rarr; Resolver &rarr; Guard. It can be wrong: check the source line before you act.</small></p>
+</main><script src="engine.js"></script><script>
+const EXAMPLE=`Karim Sir: Physics quiz on Monday at 10am in room 204
+Nila: ok got it
+Karim Sir: The assignment is due Sunday
+Tania (CR): Physics quiz moved to Wednesday, not Monday
+Rafi: I heard the quiz might be on Friday
+Tania (CR): Quiz room changed to room 301
+Sadia: who has the notes?
+Karim Sir: Deadline for the assignment extended to Tuesday
+Nila: is the assignment cancelled?`;
+const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let result={topics:[],log:[]};
+function run(){const chat=$('chat').value;try{localStorage.setItem('lw',chat)}catch(e){}
+result=LatestWord.resolve(chat);
+$('out').innerHTML=result.topics.map(t=>{const src=t.history[t.history.length-1],old=t.history.flatMap(h=>h.replaced||[]),q=LatestWord.question(t);
+return `<div class="stack"><div class="card ${t.cancelled?'cancel':''}"><h3>${esc(LatestWord.name(t))}</h3><div class="now">${t.cancelled?'Cancelled':esc(['day','time','room'].map(k=>t.fields[k]).filter(Boolean).join(' · '))}</div>
+${old.length?`<div>was: <span class="old">${esc(old.join(', '))}</span></div>`:''}<small>Latest source, line ${src.n}: ${esc(src.who)}: “${esc(src.text)}”</small>
+${q?`<div class="held"><b>Not confirmed, so the answer was not changed.</b><br>Ask: ${esc(q)}<br><button data-q="${esc(q)}">Copy question</button></div>`:''}</div></div>`}).join('')||'<div class="box">No dates found yet.</div>';
+$('log').innerHTML=result.log.map(e=>`<tr><td>${e.n}</td><td>${esc(e.who)}: ${esc(e.text)}</td><td class="tag">${esc(e.intent)}<br><small>${esc(e.action)}</small></td></tr>`).join('');}
+function dateFor(day){const d=new Date(),w=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+if(day==='today')return d;if(day==='tomorrow'){d.setDate(d.getDate()+1);return d}
+const i=w.indexOf(day);if(i>=0){d.setDate(d.getDate()+((i-d.getDay()+7)%7||7));return d}
+const x=new Date(parseInt(day)+' '+day.replace(/[\d ]/g,'').slice(0,3)+' '+d.getFullYear());if(x<d)x.setFullYear(x.getFullYear()+1);return x}
+$('ics').onclick=()=>{const p=n=>String(n).padStart(2,'0');
+const ev=result.topics.filter(t=>!t.cancelled&&t.fields.day).map((t,i)=>{const d=dateFor(t.fields.day),ymd=''+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate());
+let start='DTSTART;VALUE=DATE:'+ymd;const m=(t.fields.time||'').match(/(\d+)(?::(\d+))?(am|pm)/);if(m)start=`DTSTART:${ymd}T${p(+m[1]%12+(m[3]==='pm'?12:0))}${p(+(m[2]||0))}00`;
+return ['BEGIN:VEVENT','UID:lw-'+i+'-'+ymd,'DTSTAMP:'+ymd+'T000000Z',start,'SUMMARY:'+LatestWord.name(t),'LOCATION:'+(t.fields.room||''),'END:VEVENT'].join('\r\n')});
+if(!ev.length)return alert('Run a chat with at least one dated item first.');
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//LatestWord//EN',...ev,'END:VCALENDAR'].join('\r\n')],{type:'text/calendar'}));a.download='latest-word.ics';a.click()};
+$('out').onclick=e=>{if(e.target.dataset.q){navigator.clipboard?.writeText(e.target.dataset.q);e.target.textContent='Copied'}};
+$('go').onclick=run;$('demo').onclick=()=>{$('chat').value=EXAMPLE;run()};
+try{$('chat').value=localStorage.getItem('lw')||EXAMPLE}catch(e){$('chat').value=EXAMPLE}run();
+</script></body></html>
